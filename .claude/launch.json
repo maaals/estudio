@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "plan-estudio",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["tools/servidor.mjs"],
+      "port": 5173
+    }
+  ]
+}

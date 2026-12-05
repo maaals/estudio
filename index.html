@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Plan de estudio</title>
+  <meta name="description" content="Reparte por días el estudio de varias asignaturas hasta sus exámenes.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#F5F6FA" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0F1117" media="(prefers-color-scheme: dark)">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Estudio">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="referrer" content="no-referrer">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="./css/estilos.css">
+  <script src="./js/arranque.js" defer></script>
+  <script type="module" src="./js/app.js"></script>
+</head>
+<body class="sin-pestanas">
+  <a class="saltar" id="saltar" href="#vista">Saltar al contenido</a>
+
+  <header class="barra-superior">
+    <div class="barra-interior">
+      <h1 class="barra-titulo" id="titulo-vista">Plan de estudio</h1>
+      <button type="button" class="sync sync-ok" id="sync" hidden>
+        <span class="sync-icono" id="sync-icono"></span>
+        <span class="sync-texto" id="sync-texto" aria-hidden="true"></span>
+      </button>
+    </div>
+  </header>
+
+  <nav class="pestanas" id="pestanas" aria-label="Secciones" hidden>
+    <a class="pestana" href="#hoy" data-pestana="hoy"><span class="pestana-icono"></span><span class="pestana-texto">Hoy</span></a>
+    <a class="pestana" href="#plan" data-pestana="plan"><span class="pestana-icono"></span><span class="pestana-texto">Plan</span></a>
+    <a class="pestana" href="#asignaturas" data-pestana="asignaturas"><span class="pestana-icono"></span><span class="pestana-texto">Asignaturas</span></a>
+    <a class="pestana" href="#ajustes" data-pestana="ajustes"><span class="pestana-icono"></span><span class="pestana-texto">Ajustes</span></a>
+  </nav>
+
+  <main class="vista" id="vista" tabindex="-1">
+    <div class="cargando" role="status"><p>Cargando…</p></div>
+  </main>
+
+  <p class="aviso-flotante" id="avisos" role="status" aria-live="polite" hidden></p>
+  <p class="solo-lectores" id="anuncios" role="status" aria-live="polite"></p>
+
+  <noscript><p class="sin-js">Esta aplicación necesita JavaScript para funcionar.</p></noscript>
+</body>
+</html>

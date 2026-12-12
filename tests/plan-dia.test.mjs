@@ -1576,3 +1576,72 @@ test('E2E-7: progreso.json dice que el examen es hoy y cuenta las horas de tarea
   assert.match(b.notas, /1,5 h dedicadas a tareas que ya no están en el plan \(vieja\)/);
   assert.deepEqual(b.tareas.map((t) => t.id), ['b1']);
 });
+
+// ---------- tareas que el profesor da por hechas con fecha (hechaEl) ----------
+
+test('hecha por el profesor hoy: cuenta como estudiada hoy y no descoloca la lista de hoy', () => {
+  const { planes, estado } = escenario();
+  const antes = calcularPlan({ planes, estado, hoy: HOY });
+  const primero = antes.dia.bloques[0];
+  assert.equal(primero.asignatura, 'AAA');
+
+  const marcar = (extra) => ({
+    ...planes,
+    AAA: { ...planes.AAA, tareas: planes.AAA.tareas.map((t) => (t.id === primero.tarea ? { ...t, estado: 'hecha', ...extra } : t)) },
+  });
+
+  // Sin fecha (comportamiento de siempre): la tarea desaparece y hoy no hay nada apuntado.
+  const sinFecha = calcularPlan({ planes: marcar({}), estado, hoy: HOY });
+  assert.equal(sinFecha.dia.horasHechas, 0);
+  assert.ok(!sinFecha.dia.bloques.some((b) => b.tarea === primero.tarea));
+
+  // Con fecha de hoy: misma lista de hoy, el bloque sale hecho y sus horas cuentan.
+  const conFecha = calcularPlan({ planes: marcar({ hechaEl: HOY }), estado, hoy: HOY });
+  assert.deepEqual(firma(conFecha.dia.bloques), firma(antes.dia.bloques));
+  const bloque = conFecha.dia.bloques.find((b) => b.tarea === primero.tarea);
+  assert.equal(bloque.hecho, true);
+  assert.equal(conFecha.dia.horasHechas, 2);
+  assert.equal(conFecha.asignaturas.AAA.horasDedicadas, 2);
+  assert.equal(conFecha.asignaturas.AAA.horasRestantes, antes.asignaturas.AAA.horasRestantes - 2);
+  assert.deepEqual(conFecha.historial, [{
+    fecha: HOY,
+    horas: 2,
+    tareas: [{ asignatura: 'AAA', tarea: primero.tarea, titulo: primero.titulo, horas: 2, completa: true, delProfesor: true }],
+  }]);
+  // No se guarda nada: el estado de entrada no cambia.
+  assert.equal(Object.keys(estado.registros).length, 0);
+
+  // Al dia siguiente ya no esta en el plan y sigue en el historial.
+  const manana = calcularPlan({ planes: marcar({ hechaEl: HOY }), estado, hoy: MANANA });
+  assert.ok(!manana.dia.bloques.some((b) => b.tarea === primero.tarea));
+  assert.equal(manana.dia.horasHechas, 0);
+  assert.equal(manana.historial[0].fecha, HOY);
+
+  // El profesor ve esas horas en progreso.json.
+  const progreso = progresoParaProfesor({ id: 'AAA', plan: marcar({ hechaEl: HOY }).AAA, estado, calculo: conFecha, ahora: `${HOY}T12:00:00` });
+  const tarea = progreso.tareas.find((t) => t.id === primero.tarea);
+  assert.equal(tarea.estado, 'hecha');
+  assert.equal(tarea.horasDedicadas, 2);
+  assert.equal(tarea.terminadaEl, HOY);
+});
+
+test('hecha por el profesor: solo se añade lo que faltaba y manda lo que ya termino el alumno', () => {
+  const { planes, estado, ctx } = escenario();
+  const con = (id) => ({ ...planes, AAA: { ...planes.AAA, tareas: planes.AAA.tareas.map((t) => (t.id === id ? { ...t, estado: 'hecha', hechaEl: HOY } : t)) } });
+
+  // Media hora apuntada por el alumno + el resto por el profesor = las 2 h de la tarea.
+  const parcial = registrar(estado, { asignatura: 'AAA', tarea: 'a1', fecha: HOY, horas: 0.5 }, ctx());
+  const c1 = calcularPlan({ planes: con('a1'), estado: parcial, hoy: HOY });
+  assert.equal(c1.dia.horasHechas, 2);
+  assert.equal(c1.historial[0].tareas.find((t) => t.tarea === 'a1').horas, 2);
+
+  // Terminada por el alumno con 1 h: no se inventan horas.
+  const terminada = registrar(estado, { asignatura: 'AAA', tarea: 'a1', fecha: HOY, horas: 1, completa: true }, ctx());
+  const c2 = calcularPlan({ planes: con('a1'), estado: terminada, hoy: HOY });
+  assert.equal(c2.dia.horasHechas, 1);
+  assert.equal(c2.historial[0].tareas.find((t) => t.tarea === 'a1').delProfesor, false);
+
+  // Una fecha futura (reloj del PC adelantado) cuenta como hoy.
+  const futura = { ...planes, AAA: { ...planes.AAA, tareas: planes.AAA.tareas.map((t) => (t.id === 'a1' ? { ...t, estado: 'hecha', hechaEl: MANANA } : t)) } };
+  assert.equal(calcularPlan({ planes: futura, estado, hoy: HOY }).dia.horasHechas, 2);
+});

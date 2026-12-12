@@ -23,7 +23,7 @@ import path from 'node:path';
 import { promises as fs, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { ErrorGitHub, crearCliente, normalizarRepo } from '../js/github.js';
-import { esFechaReal, esIdAsignatura, validarTextoPlan } from '../js/validar.js';
+import { actualizarHechas, anotarHechas, esFechaReal, esIdAsignatura, normalizarHechas, validarTextoPlan } from '../js/validar.js';
 import { estadoInicial, normalizarEstado } from '../js/estado.js';
 import { calcularPlan, progresoParaProfesor } from '../js/plan-dia.js';
 import { hoyLocal } from '../js/fechas.js';
@@ -33,6 +33,7 @@ const CONFIG_POR_DEFECTO = path.join(RAIZ_PROYECTO, 'local', 'sync.config.json')
 const NOMBRE_REGISTRO = 'sync.log';
 
 const RUTA_ESTADO = 'app.json';
+const RUTA_HECHAS = 'hechas.json'; // que dia vio el sincronizador cada tarea marcada como hecha por el profesor
 const CARPETA_PLANES = 'planes';
 const SUBCARPETA = 'planificacion';
 const ARCHIVO_PLAN = 'plan.json';
@@ -1042,6 +1043,38 @@ export async function sincronizar({
         }
         if (validacion !== null) planes[id] = { plan: validacion.plan, errores: validacion.errores, avisos: validacion.avisos };
       }));
+      // Tareas que el profesor ha dado por hechas: se apunta el dia en que se ven hechas por primera
+      // vez, para que la app las cuente como estudiadas ese dia (ver js/validar.js, actualizarHechas).
+      let hechas = {};
+      let shaHechas = null;
+      const remotoHechas = await cliente.leer(RUTA_HECHAS);
+      if (remotoHechas !== null) {
+        shaHechas = remotoHechas.sha;
+        try {
+          hechas = normalizarHechas(JSON.parse(remotoHechas.contenido));
+        } catch {
+          decir('aviso', `${RUTA_HECHAS} no se entiende: lo rehago. Las tareas que el profesor ya tenía hechas quedarán sin fecha.`);
+        }
+      }
+      const propuestas = { ...hechas };
+      for (const id of idsApp) {
+        const p = planes[id];
+        if (!p || !p.plan || p.errores.length > 0) continue; // sin plan valido se conserva lo que habia
+        propuestas[id] = actualizarHechas(Object.hasOwn(hechas, id) ? hechas[id] : undefined, p.plan, hoy);
+      }
+      const nuevas = normalizarHechas(propuestas);
+      if (JSON.stringify(nuevas) !== JSON.stringify(hechas)) {
+        resultado.escrituras.remotas.push(RUTA_HECHAS);
+        if (!dryRun) {
+          try {
+            await cliente.escribir(RUTA_HECHAS, `${JSON.stringify(nuevas, null, 2)}\n`, { sha: shaHechas ?? undefined, mensaje: 'Tareas hechas por el profesor (sync)' });
+          } catch (error) {
+            decir('aviso', `No se ha podido actualizar ${RUTA_HECHAS} (${error?.message ?? error}). Se reintentará en la próxima ejecución.`);
+          }
+        }
+      }
+      for (const id of Object.keys(planes)) planes[id] = { ...planes[id], plan: anotarHechas(planes[id].plan, nuevas[id]) };
+
       const calculo = calcularPlan({ planes, estado, hoy });
 
       // Una vez creado app.json manda la configuracion de la app. Si alguien cambia un examen o las

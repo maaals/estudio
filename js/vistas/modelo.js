@@ -168,6 +168,32 @@ export function agruparPorSemanas(dias, hoy) {
   return semanas;
 }
 
+// ---------- registro de lo estudiado ----------
+
+/**
+ * Lo ya estudiado, para la seccion «Lo que llevas estudiado» de Plan.
+ *   { semana, total, dias: [{ fecha, horas, asignaturas: [{ id, color, horas }], tareas }] }
+ * «semana» son las horas desde el lunes de esta semana; null si aun no hay nada apuntado.
+ */
+export function resumenHistorial(calculo) {
+  const historial = Array.isArray(calculo?.historial) ? calculo.historial : [];
+  const dias = historial.filter((d) => d && esFecha(d.fecha) && Array.isArray(d.tareas));
+  if (dias.length === 0) return null;
+  const lunes = esFecha(calculo.hoy) ? lunesDe(calculo.hoy) : '';
+  let semana = 0;
+  let total = 0;
+  const salida = dias.map((d) => {
+    const horas = esNumero(d.horas) ? d.horas : 0;
+    total += horas;
+    if (lunes !== '' && d.fecha >= lunes) semana += horas;
+    const porAsignatura = new Map();
+    for (const t of d.tareas) porAsignatura.set(t.asignatura, (porAsignatura.get(t.asignatura) ?? 0) + (esNumero(t.horas) ? t.horas : 0));
+    const asignaturas = [...porAsignatura].map(([id, h]) => ({ id, color: calculo.asignaturas?.[id]?.color ?? null, horas: medias(h) }));
+    return { fecha: d.fecha, horas, asignaturas, tareas: d.tareas };
+  });
+  return { semana: medias(semana), total: medias(total), dias: salida };
+}
+
 // ---------- bloques ----------
 
 /** El bloque agota las horas previstas de su tarea (es su ultima parte). */

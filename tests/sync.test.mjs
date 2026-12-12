@@ -687,7 +687,7 @@ test('dryRun no escribe nada y cuenta lo que haria', async (t) => {
   assert.deepEqual(e.peticiones('PUT'), []);
   assert.deepEqual(await foto(e.remoto), {});
   assert.deepEqual(await foto(e.locales), localAntes);
-  assert.deepEqual(r.escrituras.remotas, ['app.json', 'planes/AAA.json']);
+  assert.deepEqual(r.escrituras.remotas, ['app.json', 'planes/AAA.json', 'hechas.json']);
   assert.deepEqual([...r.escrituras.locales].sort(), [
     e.en('AAA', 'progreso.json'), e.en('BBB', 'plan.ERROR.txt'), e.en('BBB', 'progreso.json'),
   ].sort());
@@ -1514,4 +1514,49 @@ test('app.json con la config cambiada desde la app (con marcas por campo): no se
   e.lineas.length = 0;
   await e.sync({ ahora: MAS_TARDE });
   assert.ok(!e.lineas.some((l) => /no coincide|no en la de la app/.test(l.texto)), JSON.stringify(e.lineas));
+});
+
+// ---------- hechas.json: el dia en que el profesor da cada tarea por hecha ----------
+
+test('hechas.json: la primera vez no pone fecha; despues apunta el dia en que ve la tarea hecha', async (t) => {
+  const e = await montar(t, { ids: ['AAA'] });
+  const conHechas = (ids, actualizado) => textoPlan('AAA', {
+    actualizado,
+    tareas: tareas().map((x) => (ids.includes(x.id) ? { ...x, estado: 'hecha' } : x)),
+  });
+  // Primer plan: t1 ya viene hecha y no se sabe cuando.
+  await e.ponerPlan('AAA', conHechas(['t1'], '2026-03-01T18:00:00'));
+  let r = await e.sync();
+  assert.equal(r.codigo, 0);
+  assert.deepEqual(JSON.parse(await e.leerRemoto('hechas.json')), { AAA: { t1: null } });
+  let progreso = await e.progreso('AAA');
+  assert.equal(progreso.tareas.find((x) => x.id === 't1').horasDedicadas, 0);
+
+  // Misma ejecucion otra vez: nada que escribir.
+  e.olvidarPeticiones();
+  r = await e.sync();
+  assert.ok(!e.peticiones('PUT').some((ruta) => ruta.endsWith('hechas.json')));
+
+  // El profesor marca t2 en la sesion de hoy: cuenta como estudiada hoy, con sus horas previstas.
+  await e.ponerPlan('AAA', conHechas(['t1', 't2'], '2026-03-02T09:30:00'));
+  r = await e.sync();
+  assert.equal(r.codigo, 0);
+  assert.deepEqual(JSON.parse(await e.leerRemoto('hechas.json')), { AAA: { t1: null, t2: '2026-03-02' } });
+  progreso = await e.progreso('AAA');
+  const t2 = progreso.tareas.find((x) => x.id === 't2');
+  assert.equal(t2.estado, 'hecha');
+  assert.equal(t2.horasDedicadas, 2);
+  assert.equal(t2.terminadaEl, '2026-03-02');
+  assert.equal(progreso.actividad.find((d) => d.fecha === '2026-03-02').horas, 2);
+  assert.deepEqual(Object.keys(progreso), CAMPOS_PROGRESO);
+
+  // Un «actualizado» viejo no manda: se apunta el dia en que se ve.
+  await e.ponerPlan('AAA', conHechas(['t1', 't2', 't3'], '2026-01-10T09:30:00'));
+  await e.sync({ ahora: new Date(2026, 2, 5, 10, 0, 0) });
+  assert.deepEqual(JSON.parse(await e.leerRemoto('hechas.json')), { AAA: { t1: null, t2: '2026-03-02', t3: '2026-03-05' } });
+
+  // Si el profesor la vuelve a dejar pendiente, se olvida su fecha.
+  await e.ponerPlan('AAA', conHechas(['t1', 't3'], '2026-03-05T12:00:00'));
+  await e.sync({ ahora: new Date(2026, 2, 5, 13, 0, 0) });
+  assert.deepEqual(JSON.parse(await e.leerRemoto('hechas.json')), { AAA: { t1: null, t3: '2026-03-05' } });
 });

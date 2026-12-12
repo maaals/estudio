@@ -2,7 +2,7 @@
 
 import { formatear } from '../fechas.js';
 import { el, etiqueta, icono } from './dom.js';
-import { agruparPorSemanas, MAX_DIAS_AGENDA, resumenPlan, textoHoras, textoParte } from './modelo.js';
+import { agruparPorSemanas, MAX_DIAS_AGENDA, resumenHistorial, resumenPlan, textoHoras, textoParte } from './modelo.js';
 import { dialogoDia } from './tarea.js';
 
 function resumen(ctx) {
@@ -15,6 +15,24 @@ function resumen(ctx) {
     el('div', { clase: 'resumen-estado' },
       etiqueta(datos.titulo, datos.cabe ? (datos.justo ? 'aviso' : 'bien') : 'mal'),
       el('p', { clase: 'resumen-texto', texto: datos.texto })));
+}
+
+// Registro de lo estudiado cada dia: plegado por defecto, con el total de la semana a la vista.
+function estudiado(ctx) {
+  const datos = resumenHistorial(ctx.calculo);
+  if (datos === null) return null;
+  return el('details', { clase: 'tarjeta estudiado' },
+    el('summary', { clase: 'estudiado-cabecera', clave: 'estudiado' },
+      el('span', { clase: 'estudiado-titulo', texto: 'Lo que llevas estudiado' }),
+      el('span', { clase: 'estudiado-cifra', texto: `${textoHoras(datos.semana)} esta semana` })),
+    el('p', { clase: 'estudiado-nota', texto: `En total, ${textoHoras(datos.total)}. Las tareas que da por hechas tu profesor cuentan con sus horas previstas.` }),
+    el('ul', { clase: 'estudiado-dias' }, datos.dias.map((d) => el('li', { clase: 'estudiado-dia' },
+      el('div', { clase: 'estudiado-dia-cabecera' },
+        el('span', { clase: 'estudiado-fecha', texto: d.fecha === ctx.hoy ? 'Hoy' : formatear(d.fecha, 'largo') }),
+        el('span', { clase: 'estudiado-horas', texto: textoHoras(d.horas) })),
+      el('ul', { clase: 'estudiado-tareas' }, d.tareas.map((t) => el('li', { clase: 'estudiado-tarea', vars: { '--color-asig': ctx.calculo.asignaturas[t.asignatura]?.color ?? '' } },
+        el('span', { clase: 'estudiado-tarea-titulo', texto: `${t.asignatura} · ${t.titulo}` }),
+        el('span', { clase: 'estudiado-tarea-horas', texto: t.horas > 0 ? textoHoras(t.horas) : 'terminada' }))))))));
 }
 
 function pastilla(ctx, bloque) {
@@ -103,6 +121,7 @@ export function pintarPlan(ctx) {
   const semanas = agruparPorSemanas(dias, ctx.hoy);
   return el('div', { clase: 'vista-plan' },
     resumen(ctx),
+    estudiado(ctx),
     el('p', { clase: 'seccion-ayuda', texto: 'Toca un día para ver sus tareas enteras, dejarlo libre o ponerle un tope de horas.' }),
     semanas.map((semana) => el('section', { clase: 'semana', 'aria-labelledby': `semana-${semana.lunes}` },
       el('header', { clase: 'semana-cabecera' },

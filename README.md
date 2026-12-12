@@ -96,6 +96,11 @@ Sirve para que quien escribe los planes trabaje con archivos en tu PC:
 <carpeta de la asignatura>/planificacion/plan.AVISOS.txt  si el plan es válido pero se ha ignorado algo
 ```
 
+Cuando el profesor marca una tarea como `"estado": "hecha"`, el sincronizador apunta en `hechas.json`
+(en la raíz del repositorio de datos) el día en que la vio hecha por primera vez. La app cuenta esa
+tarea como estudiada ese día, con sus horas previstas, y la enseña en «Lo que llevas estudiado» (pestaña
+Plan). Las tareas que ya venían hechas en el primer plan no tienen fecha y no cuentan como tiempo.
+
 Necesita [Node.js](https://nodejs.org) 22 o posterior.
 
 1. Crea `local/sync.config.json` (la carpeta `local/` no se sube nunca):

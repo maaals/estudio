@@ -641,3 +641,73 @@ export function validarTextoPlan(texto, opciones = {}) {
   }
   return ejecutar(texto, opciones);
 }
+
+// ---------- hechas.json: que dia marco el profesor cada tarea como hecha ----------
+//
+// El sincronizador del PC mantiene en la raiz del repositorio de datos un archivo hechas.json:
+//   { "AAA": { "t1": "2026-12-09", "t0": null } }
+// Cada tarea que el profesor tiene como «hecha» lleva el dia en que el sincronizador la vio hecha
+// por primera vez, o null si ya lo estaba la primera vez que se subio el plan (no se sabe cuando).
+// La app cuenta las que tienen fecha como estudiadas ese dia.
+
+function claveLimpia() {
+  return Object.create(null);
+}
+
+// Deja solo lo que se entiende: { ID: { tarea: 'AAAA-MM-DD' | null } } (objetos normales, claves seguras).
+export function normalizarHechas(obj) {
+  const salida = {};
+  if (obj === null || typeof obj !== 'object' || Array.isArray(obj)) return salida;
+  for (const id of Object.keys(obj).sort()) {
+    const mapa = obj[id];
+    if (!esIdAsignatura(id) || mapa === null || typeof mapa !== 'object' || Array.isArray(mapa)) continue;
+    const limpio = {};
+    for (const tarea of Object.keys(mapa).sort()) {
+      if (!esIdTarea(tarea)) continue;
+      const fecha = mapa[tarea];
+      if (fecha === null) limpio[tarea] = null;
+      else if (esFechaReal(fecha)) limpio[tarea] = fecha;
+    }
+    salida[id] = limpio;
+  }
+  return salida;
+}
+
+// Copia del plan con «hechaEl» en las tareas hechas que tienen fecha en el mapa de su asignatura.
+export function anotarHechas(plan, mapa) {
+  if (plan === null || typeof plan !== 'object' || !Array.isArray(plan.tareas)) return plan;
+  const fechas = mapa !== null && typeof mapa === 'object' ? mapa : claveLimpia();
+  return {
+    ...plan,
+    tareas: plan.tareas.map((t) => {
+      if (t === null || typeof t !== 'object' || t.estado !== 'hecha' || !Object.hasOwn(fechas, t.id) || !esFechaReal(fechas[t.id])) return t;
+      return { ...t, hechaEl: fechas[t.id] };
+    }),
+  };
+}
+
+// Mapa nuevo de una asignatura a partir del anterior (undefined = primera vez que se ve su plan) y del
+// plan valido de ahora. Las tareas hechas que ya estaban conservan su fecha; las nuevas reciben la
+// del campo «actualizado» del plan si es de hoy o de los dos dias anteriores, y si no la de hoy.
+// La primera vez no se sabe cuando se hizo nada: todo queda en null.
+export function actualizarHechas(previo, plan, hoy) {
+  const salida = {};
+  if (plan === null || typeof plan !== 'object' || !Array.isArray(plan.tareas) || !esFechaReal(hoy)) return salida;
+  const primeraVez = previo === undefined || previo === null || typeof previo !== 'object';
+  let fecha = hoy;
+  const escrita = typeof plan.actualizado === 'string' ? plan.actualizado.slice(0, 10) : '';
+  if (esFechaReal(escrita) && escrita <= hoy) {
+    const [a, m, d] = hoy.split('-').map(Number);
+    const limite = new Date(Date.UTC(a, m - 1, d - 2)).toISOString().slice(0, 10);
+    if (escrita >= limite) fecha = escrita;
+  }
+  for (const t of plan.tareas) {
+    if (t === null || typeof t !== 'object' || t.estado !== 'hecha' || !esIdTarea(t.id)) continue;
+    if (primeraVez) salida[t.id] = null;
+    else if (Object.hasOwn(previo, t.id) && (previo[t.id] === null || esFechaReal(previo[t.id]))) salida[t.id] = previo[t.id];
+    else salida[t.id] = fecha;
+  }
+  const ordenado = {};
+  for (const k of Object.keys(salida).sort()) ordenado[k] = salida[k];
+  return ordenado;
+}

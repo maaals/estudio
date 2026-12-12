@@ -12,7 +12,7 @@
 
 import { ErrorGitHub, normalizarRepo } from './github.js';
 import { fusionar, normalizarEstado } from './estado.js';
-import { esIdAsignatura, validarPlan, validarTextoPlan } from './validar.js';
+import { esIdAsignatura, validarPlan, validarTextoPlan, anotarHechas, normalizarHechas } from './validar.js';
 
 const CLAVE_CONEXION = 'estudio:conexion';
 const CLAVE_ESTADO = 'estudio:estado';
@@ -22,6 +22,7 @@ const CLAVE_PLANES_VISTOS = 'estudio:planes-vistos';
 
 const RUTA_ESTADO = 'app.json';
 const CARPETA_PLANES = 'planes';
+const RUTA_HECHAS = 'hechas.json'; // lo escribe el sincronizador: que dia dio el profesor cada tarea por hecha
 const MENSAJE_COMMIT = 'Progreso desde la app';
 const API_PUBLICA = 'https://api.github.com';
 
@@ -183,6 +184,7 @@ export function crearAlmacen({
   let remotoIlegible = false; // en la ultima lectura, app.json existia pero no era un estado legible
 
   let cachePlanes = {}; // { ID: { sha, texto, bueno } }  (bueno = ultimo plan valido, normalizado)
+  let hechas = {}; // { ID: { tarea: 'AAAA-MM-DD' | null } }
   let vistaPlanes = {}; // { ID: { plan, errores, avisos, anterior } }
   let planesLeidos = false;
 
@@ -333,12 +335,12 @@ export function crearAlmacen({
     const nuevo = validarTextoPlan(entrada.texto, { idEsperado: id });
     if (nuevo.ok) {
       entrada.bueno = nuevo.plan;
-      return { plan: nuevo.plan, errores: nuevo.errores, avisos: nuevo.avisos, anterior: false };
+      return { plan: anotarHechas(nuevo.plan, hechas[id]), errores: nuevo.errores, avisos: nuevo.avisos, anterior: false };
     }
     // El plan nuevo tiene errores: se sigue usando el ultimo que estaba bien, avisando.
     if (entrada.bueno !== null) {
       const previo = validarPlan(entrada.bueno, { idEsperado: id });
-      if (previo.ok) return { plan: previo.plan, errores: nuevo.errores, avisos: nuevo.avisos, anterior: true };
+      if (previo.ok) return { plan: anotarHechas(previo.plan, hechas[id]), errores: nuevo.errores, avisos: nuevo.avisos, anterior: true };
       entrada.bueno = null;
     }
     return { plan: null, errores: nuevo.errores, avisos: nuevo.avisos, anterior: false };
@@ -365,12 +367,13 @@ export function crearAlmacen({
       cache[id] = { sha: typeof e.sha === 'string' ? e.sha : null, texto: e.texto, bueno: esObjeto(e.bueno) ? e.bueno : null };
     }
     cachePlanes = cache;
+    hechas = normalizarHechas(copia.hechas);
     recalcularPlanes();
   }
 
   function guardarPlanesLocales() {
     if (cerrado) return;
-    ponerClave(almacen, CLAVE_PLANES, JSON.stringify({ v: 1, id: identidad, planes: cachePlanes }));
+    ponerClave(almacen, CLAVE_PLANES, JSON.stringify({ v: 1, id: identidad, planes: cachePlanes, hechas }));
   }
 
   function asegurarLocal(opciones) {
@@ -470,7 +473,17 @@ export function crearAlmacen({
     }
     const leidos = new Map();
     const errores = [];
-    await Promise.all([...archivos].map(async ([id, archivo]) => {
+    // Fechas de las tareas que el profesor ha dado por hechas. Si no se puede leer, vale lo que habia.
+    let hechasNuevas = hechas;
+    const leerHechas = (async () => {
+      try {
+        const remoto = await cliente.leer(RUTA_HECHAS);
+        hechasNuevas = remoto === null ? {} : normalizarHechas(comoJson(remoto.contenido));
+      } catch (error) {
+        errores.push(comoError(error));
+      }
+    })();
+    await Promise.all([leerHechas, ...[...archivos].map(async ([id, archivo]) => {
       const previa = Object.hasOwn(cachePlanes, id) ? cachePlanes[id] : null;
       // Mismo sha que la copia guardada: no hace falta descargarlo otra vez.
       if (previa !== null && previa.sha !== null && previa.sha === archivo.sha) {
@@ -485,16 +498,17 @@ export function crearAlmacen({
         errores.push(comoError(error));
         if (previa !== null) leidos.set(id, previa);
       }
-    }));
+    })]);
     exigirAbierto();
     const cache = {};
     for (const id of archivos.keys()) {
       if (leidos.has(id)) cache[id] = leidos.get(id);
     }
-    const antes = huella(cachePlanes);
+    const antes = huella([cachePlanes, hechas]);
     cachePlanes = cache;
+    hechas = hechasNuevas;
     const cambiaVista = recalcularPlanes(); // tambien actualiza «bueno»
-    if (huella(cachePlanes) !== antes) guardarPlanesLocales();
+    if (huella([cachePlanes, hechas]) !== antes) guardarPlanesLocales();
     if (cambiaVista) avisar(true);
     if (errores.length > 0) throw errores[0];
   }

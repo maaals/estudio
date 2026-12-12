@@ -104,7 +104,10 @@ function tareasDe(plan) {
       tema: texto(t.tema),
       tipo: texto(t.tipo) || 'otro',
       horas: Math.ceil(t.horas * 2 - 1e-9) / 2,
-      estado: t.estado === 'hecha' ? 'hecha' : 'pendiente',
+      // Hecha por el profesor con fecha conocida: cuenta como pendiente mas un registro de ese dia
+      // (ver conRegistrosDelProfesor), para que salga como estudiada el dia en que se hizo.
+      estado: t.estado === 'hecha' && !esFecha(t.hechaEl) ? 'hecha' : 'pendiente',
+      hechaEl: t.estado === 'hecha' && esFecha(t.hechaEl) ? t.hechaEl : null,
       ventanaFinalDias: Number.isInteger(t.ventanaFinalDias) && t.ventanaFinalDias >= 1 ? t.ventanaFinalDias : null,
       notas: texto(t.notas),
     });
@@ -144,6 +147,69 @@ function indexarRegistros(estado, hoy) {
     }
   }
   return indice;
+}
+
+// Lo que el profesor da por hecho con fecha (hechaEl) no deja rastro en app.json. Para que cuente
+// como tiempo estudiado ese dia, y no como una tarea que desaparece sin mas, se añade a una copia
+// del estado un registro «completa» con las horas que le quedaban a la tarea. No se guarda nunca.
+// listas: [[idAsignatura, tareas de tareasDe()]].
+function conRegistrosDelProfesor(estado, listas, hoy) {
+  const hechas = listas.filter(([, tareas]) => tareas.some((t) => t.hechaEl !== null));
+  if (hechas.length === 0) return estado;
+  const previos = new Map(); // 'asignatura\ntarea' → { horas, completa }
+  for (const r of registrosVivos(estado)) {
+    const clave = `${r.asignatura}\n${r.tarea}`;
+    const dato = previos.get(clave) ?? { horas: 0, completa: false };
+    dato.horas += r.horas;
+    if (r.completa) dato.completa = true;
+    previos.set(clave, dato);
+  }
+  const registros = { ...(esObjeto(estado.registros) ? estado.registros : {}) };
+  for (const [id, tareas] of hechas) {
+    for (const t of tareas) {
+      if (t.hechaEl === null) continue;
+      const previo = previos.get(`${id}\n${t.id}`);
+      if (previo?.completa) continue; // ya la habia terminado el alumno: vale lo suyo
+      const fecha = t.hechaEl > hoy ? hoy : t.hechaEl;
+      const horas = medias(Math.max(0, t.horas + extraDe(estado, id, t.id) - (previo?.horas ?? 0)));
+      registros[`p:${fecha}:${id}:${t.id}`] = { asignatura: id, tarea: t.id, fecha, horas, completa: true, borrado: false, ts: '', gen: 1, delProfesor: true };
+    }
+  }
+  return { ...estado, registros };
+}
+
+// Registro de lo estudiado: un elemento por dia con horas o con alguna tarea terminada, del mas
+// reciente al mas antiguo. Incluye lo que el profesor dio por hecho con fecha (delProfesor).
+//   [{ fecha, horas, tareas: [{ asignatura, tarea, titulo, horas, completa, delProfesor }] }]
+function historialDe(estado, porId, hoy) {
+  const dias = new Map(); // fecha → Map 'asignatura\ntarea' → entrada
+  const registros = esObjeto(estado.registros) ? estado.registros : {};
+  for (const clave of Object.keys(registros)) {
+    const r = registros[clave];
+    if (!esObjeto(r) || r.borrado === true || !esFecha(r.fecha) || r.fecha > hoy) continue;
+    if (typeof r.asignatura !== 'string' || typeof r.tarea !== 'string') continue;
+    const horas = esNumero(r.horas) && r.horas > 0 ? r.horas : 0;
+    if (horas === 0 && r.completa !== true) continue;
+    let dia = dias.get(r.fecha);
+    if (!dia) {
+      dia = new Map();
+      dias.set(r.fecha, dia);
+    }
+    const id = `${r.asignatura}\n${r.tarea}`;
+    let entrada = dia.get(id);
+    if (!entrada) {
+      const info = porId.get(r.asignatura)?.porId.get(r.tarea);
+      entrada = { asignatura: r.asignatura, tarea: r.tarea, titulo: info ? info.titulo : r.tarea, horas: 0, completa: false, delProfesor: false };
+      dia.set(id, entrada);
+    }
+    entrada.horas += horas;
+    if (r.completa === true) entrada.completa = true;
+    if (r.delProfesor === true) entrada.delProfesor = true;
+  }
+  return [...dias.keys()].sort().reverse().map((fecha) => {
+    const tareas = [...dias.get(fecha).values()].map((t) => ({ ...t, horas: medias(t.horas) }));
+    return { fecha, horas: medias(tareas.reduce((n, t) => n + t.horas, 0)), tareas };
+  });
 }
 
 // ---------- calculo ----------
@@ -372,7 +438,11 @@ function avisosDe(m, resumen, avisosVentana) {
 export function calcularPlan({ planes, estado, hoy, ahora } = {}) {
   const fechaHoy = resolverHoy(hoy, ahora);
   const manana = sumarDias(fechaHoy, 1);
-  const est = normalizarEstado(estado);
+  const base = normalizarEstado(estado);
+  const est = conRegistrosDelProfesor(base, base.config.asignaturas.map((a) => {
+    const entrada = leerEntrada(esObjeto(planes) && Object.hasOwn(planes, a.id) ? planes[a.id] : undefined);
+    return [a.id, entrada.plan ? tareasDe(entrada.plan) : []];
+  }), fechaHoy);
   const { horasMin, horasMax, horasDiaExamen } = est.config;
   const fijados = diasFijados(est);
   const registros = indexarRegistros(est, fechaHoy);
@@ -617,6 +687,7 @@ export function calcularPlan({ planes, estado, hoy, ahora } = {}) {
 
   return {
     hoy: fechaHoy,
+    historial: historialDe(est, porId, fechaHoy),
     dia: {
       fecha: fechaHoy,
       capacidad: diaHoy.capacidad,
@@ -684,6 +755,7 @@ export function progresoParaProfesor({ id, plan, estado, calculo, ahora } = {}) 
   const examen = resumen ? resumen.examen : null;
   const { plan: planLeido } = leerEntrada(plan);
   const tareas = planLeido ? tareasDe(planLeido) : [];
+  estado = conRegistrosDelProfesor(estado, [[id, tareas]], hoy);
   const restantes = new Map(planLeido ? restantesDe({ asignatura: id, tareas }, estado).map((t) => [t.id, t.horas]) : []);
 
   // Registros de esta asignatura: horas por tarea y fecha, marcas de «completa» y actividad diaria

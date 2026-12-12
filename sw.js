@@ -40,7 +40,7 @@ const ARMAZON = [
   './js/vistas/tarea.js',
 ];
 
-const VERSION = '0051e1be1fbc';
+const VERSION = 'e8bbb25b4469';
 
 const PREFIJO = 'plan-estudio';
 const AL_BUSCAR = { ignoreVary: true };

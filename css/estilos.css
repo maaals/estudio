@@ -2671,3 +2671,98 @@ a.asignatura:hover {
     scroll-behavior: auto !important;
   }
 }
+
+/* ---------- Plan: lo que llevas estudiado ---------- */
+
+.estudiado {
+  padding: 0;
+}
+
+.estudiado-cabecera {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 14px 16px;
+  border-radius: var(--radio);
+  cursor: pointer;
+}
+
+.estudiado-titulo {
+  font-weight: 700;
+}
+
+.estudiado-cifra {
+  color: var(--texto-2);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.estudiado-nota {
+  padding: 0 16px 12px;
+  color: var(--texto-2);
+  font-size: 0.8125rem;
+}
+
+.estudiado-dias,
+.estudiado-tareas {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.estudiado-dia {
+  padding: 12px 16px;
+  border-top: 1px solid var(--borde);
+}
+
+.estudiado-dia-cabecera {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.estudiado-fecha {
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.estudiado-fecha::first-letter {
+  text-transform: uppercase;
+}
+
+.estudiado-horas {
+  font-size: 0.875rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.estudiado-tarea {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 3px 0 3px 10px;
+  border-left: 3px solid var(--color-asig, var(--borde));
+  color: var(--texto-2);
+  font-size: 0.8125rem;
+}
+
+.estudiado-tarea + .estudiado-tarea {
+  margin-top: 4px;
+}
+
+.estudiado-tarea-titulo {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.estudiado-tarea-horas {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

@@ -803,3 +803,28 @@ test('sugerirId', () => {
   assert.equal(sugerirId('¿?'), null);
   assert.equal(sugerirId(null), null);
 });
+
+// ---------- hechas.json ----------
+
+test('normalizarHechas, anotarHechas y actualizarHechas', async () => {
+  const { normalizarHechas, anotarHechas, actualizarHechas } = await import('../js/validar.js');
+  assert.deepEqual(normalizarHechas(null), {});
+  assert.deepEqual(normalizarHechas([1]), {});
+  const sucio = JSON.parse('{"BBB":{"t2":"2026-03-02","t1":null,"x":"2026-02-30","y":5},"__proto__":{"t":null},"aaa bbb":{},"AAA":[]}');
+  assert.deepEqual(normalizarHechas(sucio), { BBB: { t1: null, t2: '2026-03-02' } });
+  assert.deepEqual(Object.keys(normalizarHechas({ BBB: {}, AAA: {} })), ['AAA', 'BBB']);
+
+  const plan = { actualizado: '2026-03-02T10:00:00', tareas: [{ id: 'a', estado: 'hecha' }, { id: 'b', estado: 'pendiente' }, { id: 'c', estado: 'hecha' }] };
+  assert.deepEqual(actualizarHechas(undefined, plan, '2026-03-02'), { a: null, c: null });
+  assert.deepEqual(actualizarHechas({}, plan, '2026-03-02'), { a: '2026-03-02', c: '2026-03-02' });
+  assert.deepEqual(actualizarHechas({ a: null, b: '2026-02-01' }, plan, '2026-03-03'), { a: null, c: '2026-03-02' }); // «actualizado» de ayer
+  assert.deepEqual(actualizarHechas({ a: null }, { ...plan, actualizado: '2026-02-01' }, '2026-03-03'), { a: null, c: '2026-03-03' }); // viejo: hoy
+  assert.deepEqual(actualizarHechas({ a: null }, { ...plan, actualizado: '2026-03-09' }, '2026-03-03'), { a: null, c: '2026-03-03' }); // futuro: hoy
+  assert.deepEqual(actualizarHechas({ a: null }, null, '2026-03-03'), {});
+
+  const anotado = anotarHechas(plan, { a: null, b: '2026-03-01', c: '2026-03-02' });
+  assert.deepEqual(anotado.tareas, [{ id: 'a', estado: 'hecha' }, { id: 'b', estado: 'pendiente' }, { id: 'c', estado: 'hecha', hechaEl: '2026-03-02' }]);
+  assert.equal(plan.tareas[2].hechaEl, undefined); // no toca el original
+  assert.equal(anotarHechas(null, {}), null);
+  assert.deepEqual(anotarHechas(plan, undefined).tareas, plan.tareas);
+});
